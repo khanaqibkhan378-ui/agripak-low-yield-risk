@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 
 TRAIN_PATH = Path("data/train.csv")
-REPORT_PATH = Path("leakage_report.csv")
+REPORT_PATH = Path("results/leakage_report.csv")
 
 TARGET = "low_yield_risk"
 CATEGORICAL = ["region", "soil_type", "crop", "weather_condition"]
@@ -29,5 +29,6 @@ if __name__ == "__main__":
         print(f"\nFLAGGED (|correlation| > {THRESHOLD}):")
         print(flagged.round(4))
 
+    REPORT_PATH.parent.mkdir(exist_ok=True)
     report.to_csv(REPORT_PATH)
     print(f"Full report saved to {REPORT_PATH}")

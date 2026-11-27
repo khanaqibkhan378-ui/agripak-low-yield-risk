@@ -11,13 +11,14 @@ agripak-low-yield-risk/
 ├── README.md
 ├── LICENSE
 ├── .gitignore
-├── baseline_metrics.json     # baseline test scores (generated)
-├── leakage_report.csv        # feature-target correlations (generated)
 ├── data/
 │   ├── crop_data.csv         # raw dataset
 │   ├── crop_data_clean.csv   # cleaned dataset (generated)
 │   ├── train.csv             # 80% training split (generated)
 │   └── test.csv              # 20% test split (generated)
+├── results/
+│   ├── baseline_metrics.json # baseline test scores (generated)
+│   └── leakage_report.csv    # feature-target correlations (generated)
 ├── src/
 │   ├── load_and_clean.py     # load + clean raw data
 │   ├── split_data.py         # stratified 80/20 split
@@ -48,8 +49,8 @@ pip install pandas scikit-learn
 
 python src/load_and_clean.py     # data/crop_data.csv -> data/crop_data_clean.csv
 python src/split_data.py         # -> data/train.csv, data/test.csv
-python src/train_baseline.py     # prints scores, writes baseline_metrics.json
-python src/leakage_check.py      # prints correlations, writes leakage_report.csv
+python src/train_baseline.py     # prints scores, writes results/baseline_metrics.json
+python src/leakage_check.py      # prints correlations, writes results/leakage_report.csv
 ```
 
 ## Cleaning decisions

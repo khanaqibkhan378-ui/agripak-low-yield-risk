@@ -12,8 +12,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 TRAIN_PATH = Path("data/train.csv")
 TEST_PATH = Path("data/test.csv")
-METRICS_PATH = Path("baseline_metrics.json")
-
+METRICS_PATH = Path("results/baseline_metrics.json")
 TARGET = "low_yield_risk"
 CATEGORICAL = ["region", "soil_type", "crop", "weather_condition"]
 NUMERIC = ["rainfall_mm", "temperature_c", "days_to_harvest",
@@ -62,4 +61,5 @@ if __name__ == "__main__":
     print("Confusion matrix [[TN FP] [FN TP]]:")
     print(confusion_matrix(y_test, pred))
 
+    METRICS_PATH.parent.mkdir(exist_ok=True)
     METRICS_PATH.write_text(json.dumps(metrics, indent=2))
