@@ -2,7 +2,7 @@
 
 Machine learning pipeline that flags fields at risk of a low yield **before harvest**, so AgriPak Farms can act in time. This repository is built up week by week during a 7-week ML internship project.
 
-**Status:** Week 1 complete (data loading and cleaning, reproducible split, Logistic Regression baseline, leakage scan).
+**Status:** Week 1 complete (data loading and cleaning, reproducible split, Logistic Regression baseline, leakage scan). Week 2 complete (cross-validated comparison of six models, project model selected).
 
 ## Repository structure
 
@@ -18,12 +18,14 @@ agripak-low-yield-risk/
 │   └── test.csv              # 20% test split (generated)
 ├── results/
 │   ├── baseline_metrics.json # baseline test scores (generated)
-│   └── leakage_report.csv    # feature-target correlations (generated)
+│   ├── leakage_report.csv    # feature-target correlations (generated)
+│   └── model_comparison.csv  # CV and test scores for all models (generated)
 ├── src/
 │   ├── load_and_clean.py     # load + clean raw data
 │   ├── split_data.py         # stratified 80/20 split
 │   ├── train_baseline.py     # Logistic Regression baseline
-│   └── leakage_check.py      # correlation-based leakage scan
+│   ├── leakage_check.py      # correlation-based leakage scan
+│   └── compare_models.py     # stratified 5-fold CV model comparison
 └── notebooks/
 ```
 
@@ -51,6 +53,7 @@ python src/load_and_clean.py     # data/crop_data.csv -> data/crop_data_clean.cs
 python src/split_data.py         # -> data/train.csv, data/test.csv
 python src/train_baseline.py     # prints scores, writes results/baseline_metrics.json
 python src/leakage_check.py      # prints correlations, writes results/leakage_report.csv
+python src/compare_models.py    # CV + test comparison, writes results/model_comparison.csv
 ```
 
 ## Cleaning decisions
@@ -112,6 +115,44 @@ Interpretation: of the fields the model flags as at risk, about 89% really are (
 - `days_to_harvest` is assumed to be the *planned* time to harvest, not the actual date.
 - Pearson correlation only detects linear relationships, so non-linear leakage would not be caught by this scan. The manual column review is the second line of defence.
 - The baseline score of about 92% is consistent with these correlations and shows no sign of a leaked column.
+
+## Week 2: Model comparison with cross-validation
+
+**Setup.** Six scikit-learn models were compared on the same train/test split as Week 1. Every model sits in the same pipeline (imputation, one-hot encoding, scaling), so preprocessing is refitted inside each CV fold and cannot leak validation data. Evaluation used **stratified 5-fold cross-validation on the training set only** (`shuffle=True`, `random_state=42`). The test set was scored once per model, after fitting on the full training set, and was **not** used to choose the model.
+
+Models: Logistic Regression, Decision Tree, Random Forest (100 trees), Gradient Boosting, Linear SVM (`LinearSVC`), KNN. All use default settings except iteration limits and the random seed; no hyperparameter tuning was done. `LinearSVC` was used instead of the RBF-kernel `SVC` because the RBF version scales poorly to 40,000 rows.
+
+CV values are mean ± standard deviation over the 5 folds (NumPy standard deviation, dividing by n).
+
+| Model | CV accuracy | CV precision | CV recall | CV F1 | Test accuracy | Test precision | Test recall | Test F1 |
+|---|---|---|---|---|---|---|---|---|
+| **Logistic Regression** | 0.9208 ± 0.0025 | 0.8935 ± 0.0033 | 0.8785 ± 0.0073 | 0.8859 ± 0.0039 | 0.9187 | 0.8884 | 0.8780 | 0.8832 |
+| Decision Tree | 0.8829 ± 0.0042 | 0.8294 ± 0.0039 | 0.8379 ± 0.0134 | 0.8336 ± 0.0071 | 0.8828 | 0.8248 | 0.8446 | 0.8346 |
+| Random Forest | 0.9152 ± 0.0033 | 0.8925 ± 0.0041 | 0.8613 ± 0.0082 | 0.8766 ± 0.0051 | 0.9169 | 0.8926 | 0.8669 | 0.8795 |
+| Gradient Boosting | 0.9193 ± 0.0024 | 0.8886 ± 0.0062 | 0.8799 ± 0.0070 | 0.8842 ± 0.0034 | 0.9183 | 0.8872 | 0.8783 | 0.8827 |
+| Linear SVM | 0.9210 ± 0.0026 | 0.8948 ± 0.0035 | 0.8774 ± 0.0075 | 0.8860 ± 0.0041 | 0.9194 | 0.8909 | 0.8771 | 0.8840 |
+| KNN | 0.8858 ± 0.0019 | 0.8539 ± 0.0042 | 0.8129 ± 0.0044 | 0.8329 ± 0.0028 | 0.8850 | 0.8468 | 0.8197 | 0.8330 |
+
+The full table is saved in `results/model_comparison.csv`.
+
+### CV versus test scores
+
+For every model the CV mean and the test score agree closely (differences below one percentage point; the largest, about 0.7 points, is Decision Tree and KNN recall, which are the least stable models). No model shows a strong disagreement. This is expected here: the dataset is large (10,000 test rows), the split is random and stratified, and all preprocessing is fitted inside the pipeline. The test score is often slightly above or below the CV mean because the final model trains on 40,000 rows while each CV model trains on 32,000.
+
+### Selected model: Logistic Regression
+
+**Which metric mattered most.** For AgriPak, a **missed low-yield field** (false negative) means no action is taken and the yield loss cannot be recovered after harvest. A **false alarm** (false positive) costs an unnecessary inspection or input on a field that was fine, which is a smaller and recoverable cost. Recall is therefore the primary metric, with F1 as the balancing check so that the model does not buy recall by flagging every field.
+
+**Why Logistic Regression.** Its CV recall (0.8785 ± 0.0073) is at the top group and nominally higher than Linear SVM (0.8774), and its CV F1 (0.8859) is tied for best. CV and test scores agree closely (recall 0.8785 vs 0.8780, F1 0.8859 vs 0.8832). Beyond the scores, it is the most practical choice among the tied models:
+- It outputs **probabilities**, so each field gets a risk score and the decision threshold can later be lowered to catch more at-risk fields (a direct lever on recall). `LinearSVC` gives only a decision score.
+- Its coefficients are easy to read and explain to the farm.
+- It is fast, simple and stable (small fold-to-fold standard deviations).
+
+**Honest caveats.**
+- The top models (Logistic Regression, Linear SVM, Gradient Boosting) differ by far less than one standard deviation on every metric, so they are statistically tied. The recall difference between Logistic Regression and Linear SVM is about 0.001, far smaller than the fold-to-fold std of about 0.007, so recall alone does not prove Logistic Regression is better. Gradient Boosting has the nominally highest CV recall (0.8799), also within noise. Logistic Regression was chosen among tied models for the practical reasons above.
+- A simple linear model matching the more flexible Gradient Boosting and Random Forest suggests the relationships in this data are mostly linear.
+- About 12% of truly at-risk fields are still missed (test recall 0.878). Improving recall, for example by adjusting the decision threshold, is a later step.
+- Scores come from default hyperparameters. No tuning was done this week.
 
 ## License
 
